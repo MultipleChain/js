@@ -204,6 +204,11 @@ export class TransactionListener<
      * @param transaction - Transaction data
      */
     trigger<T extends TransactionTypeEnum>(transaction: TransactionListenerTriggerType<T>): void {
+        // A stopped listener stays silent: an in-flight handler can reach here after stop()
+        if (!this.status) {
+            return
+        }
+
         if (!this.triggeredTransactions.includes(transaction.id)) {
             this.triggeredTransactions.push(transaction.id)
             this.callbacks.forEach((callback) => {
