@@ -22,6 +22,15 @@ export interface WalletProvider {
 const rejectMap = (error: any, reject: (a: any) => any): any => {
     console.error('MultipleChain Bitcoin Wallet Error:', error)
 
+    // a JSON-RPC error response ({ jsonrpc, id, error }) carries the error one level down
+    if (
+        typeof error === 'object' &&
+        error?.message === undefined &&
+        typeof error?.error === 'object'
+    ) {
+        error = error.error
+    }
+
     if (typeof error === 'object') {
         if (error.code === 4001 || String(error.message).includes('User rejected the request')) {
             return reject(ErrorTypeEnum.WALLET_REQUEST_REJECTED)
