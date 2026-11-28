@@ -9,9 +9,14 @@ declare global {
         unisat: {
             _isConnected: boolean
             getAccounts: () => Promise<string[]>
-            requestAccounts: () => Promise<void>
+            requestAccounts: () => Promise<string[]>
             signMessage: (message: string) => Promise<string>
+            getNetwork: () => Promise<string>
             switchNetwork: (network: string) => Promise<void>
+            getChain?: () => Promise<{ enum: string; name: string; network: string }>
+            switchChain?: (
+                chain: string
+            ) => Promise<{ enum: string; name: string; network: string }>
             on: (event: string, callback: (data: any) => void) => void
             sendBitcoin: (to: string, amount: number) => Promise<string>
         }
@@ -27,34 +32,36 @@ const UniSat: WalletAdapterInterface<Provider, WalletProvider> = {
     isDetected: () => Boolean(window.unisat?.requestAccounts),
     isConnected: async () => window?.unisat?._isConnected ?? false,
     connect: async (provider?: Provider): Promise<WalletProvider> => {
-        return await new Promise((resolve, reject) => {
-            const network = provider !== undefined && provider?.isTestnet() ? 'testnet' : 'livenet'
+        const testnet = provider !== undefined && provider?.isTestnet()
 
-            const walletProvider: WalletProvider = {
-                on: window.unisat.on,
-                signMessage: window.unisat.signMessage,
-                sendBitcoin: window.unisat.sendBitcoin,
-                getAddress: async () => {
-                    return (await window.unisat.getAccounts())[0]
-                }
+        const walletProvider: WalletProvider = {
+            on: window.unisat.on,
+            signMessage: window.unisat.signMessage,
+            sendBitcoin: window.unisat.sendBitcoin,
+            getAddress: async () => {
+                return (await window.unisat.getAccounts())[0]
             }
+        }
 
-            try {
-                window.unisat
-                    .requestAccounts()
-                    .then(() => {
-                        window.unisat
-                            .switchNetwork(network)
-                            .then(() => {
-                                resolve(walletProvider)
-                            })
-                            .catch(reject)
-                    })
-                    .catch(reject)
-            } catch (error) {
-                reject(error)
+        await window.unisat.requestAccounts()
+
+        // UniSat opens one approval window at a time ("Unable to open approval window" otherwise),
+        // so the chain is switched only when the wallet is on another one, and through switchChain
+        // where the extension has it (switchNetwork knows only livenet and testnet).
+        const unisat = window.unisat
+        if (unisat.getChain !== undefined && unisat.switchChain !== undefined) {
+            const chain = testnet ? 'BITCOIN_TESTNET' : 'BITCOIN_MAINNET'
+            if ((await unisat.getChain()).enum !== chain) {
+                await unisat.switchChain(chain)
             }
-        })
+        } else {
+            const network = testnet ? 'testnet' : 'livenet'
+            if ((await unisat.getNetwork()) !== network) {
+                await unisat.switchNetwork(network)
+            }
+        }
+
+        return walletProvider
     }
 }
 
