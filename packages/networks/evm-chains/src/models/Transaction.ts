@@ -155,7 +155,7 @@ export class Transaction implements TransactionInterface<TransactionData> {
         })
 
         if (type !== undefined) {
-            const tryNft = new NFT(txData.response.to ?? '')
+            const tryNft = new NFT(txData.response.to ?? '', this.provider)
             try {
                 await tryNft.getApproved(1)
                 return TransactionTypeEnum.NFT

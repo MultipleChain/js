@@ -8,7 +8,7 @@ import type {
 
 import { Provider } from './Provider'
 import type { Ethers } from './Ethers'
-import { id, zeroPadValue } from 'ethers'
+import { id, toQuantity, zeroPadValue } from 'ethers'
 import { objectsEqual } from '@multiplechain/utils'
 import { Transaction } from '../models/Transaction'
 import { NftTransaction } from '../models/NftTransaction'
@@ -37,6 +37,21 @@ type TransactionListenerCallbackType<
     T extends TransactionTypeEnum,
     Transaction = TransactionListenerTriggerType<T>
 > = (transaction: Transaction) => void
+
+// The node behind rpcUrl can be behind the one that announced the block or log
+const READ_ATTEMPTS = 6
+const READ_DELAY_MS = 2_000
+
+interface RawTransaction {
+    hash: TransactionId
+    from: string
+    to: string | null
+    input?: string
+}
+
+interface RawBlock {
+    transactions: RawTransaction[]
+}
 
 interface RawWebSocket {
     on: (event: string, handler: (...args: any[]) => void) => void
@@ -351,7 +366,7 @@ export class TransactionListener<
     }
 
     private matchesCoinTransfer(
-        tx: TransactionResponse,
+        tx: RawTransaction,
         filter: DynamicTransactionListenerFilterType<TransactionTypeEnum.COIN>
     ): boolean {
         const sender = filter.sender ?? filter.signer
@@ -389,7 +404,7 @@ export class TransactionListener<
                 }
             }
 
-            this.trigger(new Transaction(transactionId))
+            this.trigger(new Transaction(transactionId, this.provider))
         }
 
         void this.webSocket?.on('pending', callback)
@@ -461,12 +476,37 @@ export class TransactionListener<
             }
 
             // @ts-expect-error already checking ing checkSigner
-            this.trigger(new ContractTransaction(transaction.hash))
+            this.trigger(new ContractTransaction(transaction.hash, this.provider))
         }
 
         void this.webSocket?.on(params, callback)
         this.dynamicStop = () => {
             void this.webSocket?.off(params, callback)
+        }
+    }
+
+    /**
+     * Reads again while the node does not know it yet or fails, until the listener is stopped
+     * @param read - Reads from the node behind rpcUrl
+     * @returns What was read, null if the node never knew it
+     */
+    private async readWhenKnown<R>(read: () => Promise<R | null>): Promise<R | null> {
+        const generation = this.stopGeneration
+        for (let attempt = 1; ; attempt++) {
+            try {
+                const result = await read()
+                if (result !== null || attempt === READ_ATTEMPTS) {
+                    return result
+                }
+            } catch (error) {
+                if (attempt === READ_ATTEMPTS) {
+                    throw error
+                }
+            }
+            await new Promise((resolve) => setTimeout(resolve, READ_DELAY_MS))
+            if (generation !== this.stopGeneration) {
+                return null
+            }
         }
     }
 
@@ -487,26 +527,28 @@ export class TransactionListener<
         }
 
         const callback = async (blockNumber: number): Promise<void> => {
-            const block = await this.ethers.getBlock(blockNumber, true)
+            // The raw block: ethers fails on the whole block when it cannot parse one transaction in it
+            const block = await this.readWhenKnown<RawBlock>(
+                async () =>
+                    await this.jsonRpc.send('eth_getBlockByNumber', [toQuantity(blockNumber), true])
+            )
 
             if (block === null) {
                 return
             }
 
-            const transactions = block.prefetchedTransactions ?? []
-
-            for (const tx of transactions) {
-                if (tx.hash === undefined || !this.matchesCoinTransfer(tx, filter)) {
+            for (const tx of block.transactions) {
+                if (!this.matchesCoinTransfer(tx, filter)) {
                     continue
                 }
 
-                const contractBytecode = await this.ethers.getByteCode(tx.to ?? '')
-
-                if (contractBytecode !== '0x') {
+                // A plain value send is a payment whatever sits at the receiver (a Safe, an
+                // EIP-7702 account); only a call to a contract is not
+                if (tx.input !== '0x' && (await this.ethers.getByteCode(tx.to ?? '')) !== '0x') {
                     continue
                 }
 
-                const transaction = new CoinTransaction(tx.hash)
+                const transaction = new CoinTransaction(tx.hash, this.provider)
 
                 if (filter.amount !== undefined) {
                     await transaction.wait()
@@ -543,8 +585,8 @@ export class TransactionListener<
         }
 
         const callback = async (transactionLog: Log): Promise<void> => {
-            const transaction = new TokenTransaction(transactionLog.transactionHash)
-            const data = await transaction.getData()
+            const transaction = new TokenTransaction(transactionLog.transactionHash, this.provider)
+            const data = await this.readWhenKnown(async () => await transaction.getData())
 
             if (data === null) {
                 return
@@ -612,7 +654,7 @@ export class TransactionListener<
         }
 
         const callback = async (transactionLog: Log): Promise<void> => {
-            const transaction = new NftTransaction(transactionLog.transactionHash)
+            const transaction = new NftTransaction(transactionLog.transactionHash, this.provider)
             const data = await transaction.getData()
 
             if (data === null) {

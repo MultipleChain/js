@@ -839,7 +839,7 @@ export class TransactionListener<
                 return
             }
 
-            this.trigger(new Transaction(values.txId))
+            this.trigger(new Transaction(values.txId, this.provider))
         }
 
         this.ensureConnected(
@@ -935,7 +935,7 @@ export class TransactionListener<
                 }
             }
 
-            this.trigger(new CoinTransaction(values.txId))
+            this.trigger(new CoinTransaction(values.txId, this.provider))
         }
 
         this.ensureConnected(

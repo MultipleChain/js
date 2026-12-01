@@ -399,7 +399,7 @@ export class TransactionListener<
                 return
             }
 
-            this.trigger(new Transaction(tx.hash))
+            this.trigger(new Transaction(tx.hash, this.provider))
         }
 
         void this.activateSubscription().catch(() => {
@@ -473,7 +473,7 @@ export class TransactionListener<
                 return
             }
 
-            const transaction = new CoinTransaction(tx.hash)
+            const transaction = new CoinTransaction(tx.hash, this.provider)
 
             if (filter.amount !== undefined) {
                 await transaction.wait()

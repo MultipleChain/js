@@ -16,6 +16,20 @@ export interface SolanaNodeInfoInterface {
 
 export type SolanaNodeInfoListInterface = Record<string, SolanaNodeInfoInterface>
 
+interface ConnectionWebSocket {
+    _rpcWebSocket: {
+        socket?: unknown
+        reconnect_timer_id?: ReturnType<typeof setTimeout>
+        setAutoReconnect: (reconnect: boolean) => void
+        removeAllListeners: () => void
+        close: () => void
+    }
+    _rpcWebSocketConnected: boolean
+    _rpcWebSocketHeartbeat: ReturnType<typeof setInterval> | null
+    _rpcWebSocketIdleTimeout: ReturnType<typeof setTimeout> | null
+    _subscriptionsByHash: Record<string, { callbacks: Set<unknown> }>
+}
+
 export class Provider implements ProviderInterface {
     /**
      * Network configuration of the provider
@@ -132,6 +146,39 @@ export class Provider implements ProviderInterface {
             wsEndpoint: this.node.wsUrl,
             commitment: 'confirmed'
         })
+    }
+
+    /**
+     * Close the websocket of a connection after its last subscription was removed. web3.js retries
+     * a socket that never opened forever, and waits for the server's answer to close an open one.
+     * @param web3 - Connection that a subscription was removed from
+     */
+    releaseConnection(web3: Connection): void {
+        const connection = web3 as unknown as ConnectionWebSocket
+        const webSocket = connection._rpcWebSocket
+
+        if (Object.values(connection._subscriptionsByHash).some((sub) => sub.callbacks.size > 0)) {
+            return
+        }
+
+        // The closed connection does not reconnect by itself anymore, so the next subscription
+        // gets a new one
+        if (this.web3 === web3) {
+            this.resetConnection()
+        }
+
+        // web3.js would reopen the socket on close for a removed subscription it still tracks
+        webSocket.removeAllListeners()
+        webSocket.setAutoReconnect(false)
+        clearTimeout(webSocket.reconnect_timer_id)
+        clearInterval(connection._rpcWebSocketHeartbeat ?? undefined)
+        clearTimeout(connection._rpcWebSocketIdleTimeout ?? undefined)
+        connection._rpcWebSocketIdleTimeout = null
+        connection._rpcWebSocketConnected = false
+
+        if (webSocket.socket !== undefined) {
+            webSocket.close()
+        }
     }
 
     /**

@@ -225,7 +225,7 @@ export class TransactionListener<
             this.subscribeLogs(
                 'all',
                 (logs) => {
-                    this.trigger(new Transaction(logs.signature))
+                    this.trigger(new Transaction(logs.signature, this.provider))
                 },
                 'recent'
             )
@@ -235,7 +235,7 @@ export class TransactionListener<
                 new PublicKey(signer),
                 async (logs) => {
                     try {
-                        const transaction = new Transaction(logs.signature)
+                        const transaction = new Transaction(logs.signature, this.provider)
                         const data = await transaction.getData()
 
                         if (data === null) {
@@ -369,6 +369,7 @@ export class TransactionListener<
             if (this.logsSubscriptionId !== undefined) {
                 void web3.removeOnLogsListener(this.logsSubscriptionId)
                 this.logsSubscriptionId = undefined
+                this.provider.releaseConnection(web3)
             }
         }
 
@@ -398,7 +399,7 @@ export class TransactionListener<
 
         const callback = async (logs: Logs): Promise<any> => {
             try {
-                const transaction = new ContractTransaction(logs.signature)
+                const transaction = new ContractTransaction(logs.signature, this.provider)
                 const data = await transaction.getData()
 
                 if (data === null) {
@@ -454,7 +455,7 @@ export class TransactionListener<
 
         const callback = async (logs: Logs): Promise<any> => {
             try {
-                const transaction = new CoinTransaction(logs.signature)
+                const transaction = new CoinTransaction(logs.signature, this.provider)
                 const data = await transaction.getData()
 
                 if (data === null) {
@@ -626,7 +627,7 @@ export class TransactionListener<
     async tokenProcess(): Promise<void> {
         const callback = async (logs: Logs): Promise<any> => {
             try {
-                const transaction = new TokenTransaction(logs.signature)
+                const transaction = new TokenTransaction(logs.signature, this.provider)
                 const data = await transaction.getData()
 
                 if (data === null) {
@@ -674,7 +675,7 @@ export class TransactionListener<
     async nftProcess(): Promise<void> {
         const callback = async (logs: Logs): Promise<any> => {
             try {
-                const transaction = new NftTransaction(logs.signature)
+                const transaction = new NftTransaction(logs.signature, this.provider)
                 const data = await transaction.getData()
 
                 if (data === null) {

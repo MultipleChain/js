@@ -60,7 +60,7 @@ export class TokenTransaction extends ContractTransaction implements TokenTransa
      * @returns Amount of tokens that will be transferred
      */
     async getAmount(): Promise<TransferAmount> {
-        const token = new Token(await this.getAddress())
+        const token = new Token(await this.getAddress(), this.provider)
         const decoded = await this.decodeData()
         if (decoded === null) {
             return 0
